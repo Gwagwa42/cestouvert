@@ -63,7 +63,8 @@
     body > .fab { display: none; }
     @media (max-width: 959px) {
       /* Sur mobile : pas de boutons de zoom (pincement) ; les contrôles et l'attribution suivent le haut du panneau (posé
-         au-dessus de la zone sûre), et s'effacent avec la carte quand il la couvre : la liste porte alors le crédit. */
+         au-dessus de la zone sûre), et s'effacent avec la carte quand il la couvre : la liste porte alors le crédit,
+         la fiche son lien vers OpenStreetMap. */
       .maplibregl-ctrl-group { display: none; }
       .maplibregl-ctrl-bottom-right { bottom: calc(var(--h, 17.5rem) + max(8px, env(safe-area-inset-bottom))); transition: bottom 0.3s var(--ease); }
       .maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin-right: 12px; }

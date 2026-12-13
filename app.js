@@ -335,6 +335,7 @@ function select(id) {
   if (opening) history.pushState({ card: true }, "", writeState(state, location.hash));
   else sync();
   draw();
+  $("card").scrollTop = 0;
   const s = selectedShop();
   // Décalage plutôt que `padding` : un padding passé à flyTo resterait sur la carte et déplacerait le centre des distances.
   if (s) moveTo({ center: [s.lon, s.lat], zoom: Math.max(map.getZoom(), 16), offset: wide.matches ? [side.matches ? 208 : 0, 0] : [0, (topEdge() - heights.peek()) / 2] });
@@ -488,15 +489,21 @@ function renderFound() {
     shops.length ? `<h2 class="sec">Commerces<span>${escape($("place").textContent)}</span></h2>${shops.join("")}` : "",
   ].join("") || `<p class="note">${none}</p>`);
 }
+// Ce que la vue de recherche recouvre sort de la tabulation : la liste, la fiche sauf quand elle est à côté (1280 px et plus)
+// et, sur mobile où la vue prend tout l'écran, la carte et ses contrôles.
+function cover(on) {
+  $("list").inert = on;
+  $("card").inert = on && !side.matches;
+  $("map").inert = on && !wide.matches;
+}
 function closeSearch() {
   root.classList.remove("searching");
-  $("sheet").inert = false;
+  cover(false);
   $("q").blur();
 }
 $("q").addEventListener("focus", () => {
   root.classList.add("searching");
-  // La vue de recherche recouvre le panneau : il sort de la tabulation tant qu'elle est ouverte.
-  $("sheet").inert = true;
+  cover(true);
   renderFound();
 });
 $("back").onclick = closeSearch;
@@ -544,9 +551,9 @@ function setMoment(moment) {
 // Les raccourcis dépendent de l'heure : relus à chaque ouverture.
 $("moment").addEventListener("beforetoggle", (e) => {
   if (e.newState !== "open") return;
-  $("day").value = state.moment?.day ?? new Date().getDay();
-  if (state.moment) $("at").value = state.moment.time;
   const today = new Date().getDay();
+  $("day").value = state.moment?.day ?? today;
+  if (state.moment) $("at").value = state.moment.time;
   const option = (label, m) => {
     const pressed = m ? sameMoment(m) : !state.moment;
     // « ven. 09:00 » quand le libellé (« Demain matin ») ne nomme pas le jour.
