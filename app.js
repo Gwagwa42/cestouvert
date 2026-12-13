@@ -111,6 +111,8 @@ async function refresh() {
   blocker = null;
   if (found.some((s) => s.id in favorites)) saveFavorites(mergeFavorites(favorites, found.map((s) => s.row)));
   zone = place(found.filter((s) => b.contains([s.lon, s.lat])));
+  // Liste retriée autour du nouveau centre : elle repart du haut.
+  $("list").scrollTop = 0;
   render();
 }
 
@@ -315,6 +317,7 @@ function sync() {
 }
 
 function update() {
+  $("list").scrollTop = 0;
   draw();
   sync();
 }
@@ -489,10 +492,10 @@ function renderFound() {
     shops.length ? `<h2 class="sec">Commerces<span>${escape($("place").textContent)}</span></h2>${shops.join("")}` : "",
   ].join("") || `<p class="note">${none}</p>`);
 }
-// Ce que la vue de recherche recouvre sort de la tabulation : la liste, la fiche sauf quand elle est à côté (1280 px et plus)
-// et, sur mobile où la vue prend tout l'écran, la carte et ses contrôles.
+// Ce que la vue de recherche recouvre sort de la tabulation : la liste et la poignée, la fiche sauf quand elle est à côté
+// (1280 px et plus) et, sur mobile où la vue prend tout l'écran, la carte et ses contrôles.
 function cover(on) {
-  $("list").inert = on;
+  $("list").inert = $("grip").inert = on;
   $("card").inert = on && !side.matches;
   $("map").inert = on && !wide.matches;
 }

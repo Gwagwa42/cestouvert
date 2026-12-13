@@ -28,7 +28,7 @@ export function setSheet(name) {
   current = name;
   root.classList.toggle("sheet-full", name === "full");
   root.style.setProperty("--h", `${heights[name]()}px`);
-  // L'aperçu montre le haut du contenu. Sur grand écran, la liste garde sa position quand une fiche s'ouvre à côté.
+  // L'aperçu montre le haut du contenu. Sur grand écran, liste et fiche gardent leur position quand elles sont réécrites.
   if (name === "peek" && !wide.matches) for (const el of [$("list"), $("card")]) el.scrollTop = 0;
   $("grip").setAttribute("aria-label", name === "full" ? "Réduire le panneau" : "Agrandir le panneau");
 }
