@@ -6,11 +6,11 @@ tuiles JSON (`tiles/14/x/y.json`, zoom 14) que l'app charge pour la zone affich�
 
 ```sh
 python3 -m http.server 8000   # puis ouvrir http://localhost:8000
-node --test                   # décisions de state.js : lien partageable, filtres, « Ouvert à… », favoris
+node --test                   # décisions de state.js : lien partageable, filtres, moment choisi, état et compte à rebours, favoris
 ```
 
 Le lien de la page porte la vue : `#map=zoom/lat/lon` (écrit par MapLibre), puis `r` (rayon), `o=1` (ouverts), `f=1`
-(favoris), `t=jour-HH:MM` (« Ouvert à… », 0 = dimanche), `s` (commerce ouvert, ex. `node/123`) et `p=full` (panneau mobile agrandi ;
+(favoris), `t=jour-HH:MM` (moment choisi, 0 = dimanche), `s` (commerce ouvert, ex. `node/123`) et `p=full` (panneau mobile agrandi ;
 sans `p`, il reste en aperçu). Les favoris restent dans le navigateur (`localStorage`, clé `favoris`).
 
 ## Rafraîchir les données
@@ -32,7 +32,6 @@ python3 scripts/build-tiles.py cache/france-latest.osm.pbf tiles                
 - Carte : [MapLibre GL JS](https://maplibre.org/) 6.22.0 (jsDelivr) et fond [OpenFreeMap](https://openfreemap.org/)
   Liberty, sans clé, recoloré par `map.js` aux couleurs de l'interface (clair et sombre) ; attribution OpenFreeMap, OpenMapTiles et OpenStreetMap affichée par la carte.
 - Police : [Geist](https://vercel.com/font) (licence OFL), servie depuis `fonts/`.
-
 - Recherche de ville : [API Adresse](https://adresse.data.gouv.fr/outils/api-doc/adresse) de l'État.
 - Itinéraire : serveur OSRM de [FOSSGIS](https://routing.openstreetmap.de/about.html), une requête par seconde au plus,
   attribution obligatoire.
