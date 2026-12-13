@@ -115,7 +115,7 @@ const collection = (list) => ({
 
 /** Remplace les commerces affichés ; `selected` (commerce ou null) est grossi, nommé et jamais regroupé. */
 export function setShops(list, selected) {
-  shops = collection(list.filter((s) => s !== selected));
+  shops = collection(list.filter((s) => s.id !== selected?.id));
   picked = collection(selected ? [selected] : []);
   map.getSource("shops")?.setData(shops);
   map.getSource("picked")?.setData(picked);

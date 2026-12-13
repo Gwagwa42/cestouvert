@@ -45,7 +45,11 @@
     .maplibregl-ctrl-attrib.maplibregl-compact { background: var(--surface); color: var(--muted); }
     .maplibregl-ctrl-attrib a { color: inherit; }
     /* Attribution (OSM, OpenFreeMap, FOSSGIS) obligatoire : sur mobile, elle suit le haut du panneau. */
-    @media (max-width: 959px) { .maplibregl-ctrl-bottom-right { bottom: var(--h, 180px); } }
+    @media (max-width: 959px) {
+      .maplibregl-ctrl-bottom-right { bottom: var(--h, 180px); }
+      /* Panneau plein : l'attribution remonte dans la bande haute, les contrôles de carte (inutiles alors) s'effacent. */
+      .sheet-full :is(.maplibregl-ctrl-top-right, #locate) { display: none; }
+    }
     @media (prefers-color-scheme: dark) { :is(.maplibregl-ctrl button .maplibregl-ctrl-icon, .maplibregl-ctrl-attrib-button) { filter: invert(1); } }
     #locate {
       position: fixed; z-index: 2; top: calc(max(12px, env(safe-area-inset-top)) + 100px); right: 14px; display: grid; place-items: center;
@@ -143,7 +147,7 @@
     .card .sub { margin: 4px 0 0; color: var(--muted); font-size: 0.9375rem; }
     .card .state { font-size: 1.0625rem; margin-top: 8px; }
     /* Cinq actions par ligne au plus ; avec un texte agrandi, elles passent à la ligne au lieu de déborder. */
-    .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(4.25rem, 1fr)); gap: 8px; }
+    .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(4rem, 1fr)); gap: 6px; }
     .act {
       display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 64px; padding: 6px 2px; border: 0;
       border-radius: var(--radius); background: var(--tonal); font-size: 0.8125rem; font-weight: 600; text-decoration: none; color: var(--ink);

@@ -44,6 +44,7 @@ let cityHits = [];
 let trip = null;
 let refreshes = 0;
 let lastCard = "";
+let lastList = "";
 let routes = 0;
 // Commerce de la fiche, gardé même quand il sort de la zone affichée (itinéraire long, carte déplacée).
 let chosen = null;
@@ -125,7 +126,8 @@ function saveFavorites(next) {
   localStorage.setItem("favoris", JSON.stringify(favorites));
 }
 
-const moveTo = (options) => map[calm ? "jumpTo" : "flyTo"](options);
+// En mouvement réduit, easeTo sans durée plutôt que jumpTo, qui ignorerait `offset`.
+const moveTo = (options) => (calm ? map.easeTo({ ...options, duration: 0 }) : map.flyTo(options));
 
 const favoriteShops = () => place(Object.values(favorites).map(toShop));
 
@@ -317,7 +319,10 @@ function render() {
     ...(blocker === LOADING ? skeleton() : empty ? [empty] : rows(visible, shown)),
   ];
   $("results").removeAttribute("aria-busy");
-  keepFocus($("results"), () => $("results").replaceChildren(...out));
+  // Liste inchangée (rafraîchissement de chaque minute) : pas de réécriture, qui ferait relire la ligne active.
+  const html = out.map((n) => n.outerHTML).join("");
+  if (html !== lastList) keepFocus($("results"), () => $("results").replaceChildren(...out));
+  lastList = html;
   const count = plural(visible.length, "résultat");
   // Écrit seulement quand il change : la région est lue par les lecteurs d'écran.
   if ($("msg").textContent !== count) $("msg").textContent = count;
@@ -396,7 +401,8 @@ function select(id) {
   // Décalage plutôt que `padding` : un padding passé à flyTo resterait sur la carte et déplacerait le centre des distances.
   if (s) moveTo({ center: [s.lon, s.lat], zoom: Math.max(map.getZoom(), 16), offset: [0, wide.matches ? 0 : -heights[state.sheet]() / 2] });
   if (id) $("card").querySelector("h2")?.focus({ preventScroll: true });
-  else $("results").querySelector(`[data-id="${back}"]`)?.focus({ preventScroll: true });
+  // La liste a pu être retriée autour du commerce : la ligne est ramenée à l'écran plutôt que le défilement restauré seul.
+  else $("results").querySelector(`[data-id="${back}"]`)?.focus();
 }
 
 // Marge du cadrage d'itinéraire, ajoutée par MapLibre à celle du panneau sur grand écran (padMap) ; sur mobile, le panneau
@@ -412,7 +418,10 @@ $("card").addEventListener("click", (e) => {
   if (act === "back") select(null);
   // Un seul calcul à la fois : la limite d'une requête par seconde du serveur est tenue.
   if ((act === "route" || mode) && !trip?.busy) showRoute(s, mode ?? trip?.mode ?? "foot");
-  if (act === "close") closeRoute();
+  if (act === "close") {
+    closeRoute();
+    $("card").querySelector('[data-act="route"]').focus();
+  }
   if (act === "share") share(s);
   if (act === "fav") {
     const { [s.id]: dropped, ...rest } = favorites;
@@ -507,6 +516,7 @@ function setSheet(name) {
   document.documentElement.style.setProperty("--h", `${heights[name]()}px`);
   for (const el of [$("below"), $("card").querySelector(".card-rest")]) el?.toggleAttribute("inert", folded);
   if (folded) $("scroll").scrollTop = 0;
+  document.documentElement.classList.toggle("sheet-full", name === "full");
   $("grip").setAttribute("aria-label", name === "full" ? "Réduire le panneau" : "Agrandir le panneau");
   sync();
 }
@@ -527,7 +537,7 @@ let dragged = false;
 function startDrag(e) {
   if (wide.matches || e.target.closest("input, a, button:not(#grip)")) return;
   dragged = false;
-  drag = { y: e.clientY, h: $("sheet").offsetHeight, t: e.timeStamp, v: 0, moved: false };
+  drag = { y: e.clientY, h: $("sheet").offsetHeight, t: e.timeStamp, v: 0, moved: false, grip: e.currentTarget === $("grip") };
   $("sheet").classList.add("dragging");
   e.currentTarget.setPointerCapture(e.pointerId);
 }
@@ -541,12 +551,12 @@ function moveDrag(e) {
 function endDrag() {
   if (!drag) return;
   $("sheet").classList.remove("dragging");
-  const { moved } = drag;
+  const { moved, grip } = drag;
   // Projection de 200 ms selon la vitesse moyenne du geste, puis cran le plus proche.
   const target = $("sheet").offsetHeight + drag.v * 200;
   drag = null;
   if (!moved) return;
-  dragged = true;
+  dragged = grip;
   setSheet(SHEETS.reduce((best, n) => (Math.abs(heights[n]() - target) < Math.abs(heights[best]() - target) ? n : best)));
 }
 for (const el of [$("grip"), $("sheet")]) {
