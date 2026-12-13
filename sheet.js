@@ -1,5 +1,5 @@
 // Panneau mobile à deux crans : aperçu flottant (« peek ») ou pleine hauteur sous la recherche (« full »). Sur grand écran,
-// le panneau est une colonne fixe : les crans n'y ont pas d'effet.
+// le panneau est une colonne fixe : un cran n'y change ni la hauteur ni le défilement.
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
 const GRIP = 24;
@@ -28,7 +28,8 @@ export function setSheet(name) {
   current = name;
   root.classList.toggle("sheet-full", name === "full");
   root.style.setProperty("--h", `${heights[name]()}px`);
-  if (name === "peek") for (const el of [$("list"), $("card")]) el.scrollTop = 0;
+  // L'aperçu montre le haut du contenu. Sur grand écran, la liste garde sa position quand une fiche s'ouvre à côté.
+  if (name === "peek" && !wide.matches) for (const el of [$("list"), $("card")]) el.scrollTop = 0;
   $("grip").setAttribute("aria-label", name === "full" ? "Réduire le panneau" : "Agrandir le panneau");
 }
 
@@ -66,7 +67,8 @@ function endDrag() {
   // Projection de 200 ms selon la vitesse moyenne du geste : au-dessus de la mi-hauteur de l'écran, cran haut.
   const target = $("sheet").offsetHeight + drag.v * 200;
   drag = null;
-  if (!moved) return;
+  // Un appui sans glissé a pu déplacer le panneau de quelques pixels : il revient à son cran.
+  if (!moved) return setSheet(current);
   dragged = grip;
   request(target > innerHeight / 2 ? "full" : "peek");
 }
@@ -86,7 +88,8 @@ $("list").addEventListener("scroll", () => {
 // Tirer vers le bas ne réduit le panneau que si son contenu est en haut de course ; sinon le geste fait défiler.
 let pull = null;
 $("sheet").addEventListener("touchstart", (e) => {
-  pull = current === "full" && e.target.closest("#list, #card")?.scrollTop <= 0 ? e.touches[0].clientY : null;
+  // Un glissé en cours (poignée, en-tête) décide déjà du cran.
+  pull = !drag && current === "full" && e.target.closest("#list, #card")?.scrollTop <= 0 ? e.touches[0].clientY : null;
 }, { passive: true });
 $("sheet").addEventListener("touchend", (e) => {
   if (pull !== null && e.changedTouches[0].clientY - pull > 80) request("peek");

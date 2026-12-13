@@ -84,12 +84,12 @@ export function card(s, { fav, trip, days }) {
     : "";
   const week = days
     ? `<div class="week"><h3>Horaires de la semaine</h3><ul class="days">${days.map((d) =>
-      `<li class="day${d.today ? " today" : ""}"${d.today ? ' aria-current="date"' : ""}><span>${d.name}</span>${frise(d.spans, d.today)}<span>${d.hours}</span></li>`).join("")}</ul></div>`
+      `<li class="day${d.today ? " today" : ""}"${d.today ? ' aria-current="true"' : ""}><span>${d.name}</span>${frise(d.spans, d.today)}<span>${d.hours}</span></li>`).join("")}</ul></div>`
     : `<p class="note">${s.st.word} : la fiche OpenStreetMap ne donne pas d'horaires exploitables.</p>`;
   const address = [s.street, s.city].filter(Boolean).join(", ");
   return `<div class="fiche ${s.st.kind}${trip ? " has-trip" : ""}" data-fit>
     <div class="f-top">
-      <div><h2 tabindex="-1">${escape(s.name)}</h2><p>${escape([s.label, s.street, meters(s.dist)].filter(Boolean).join(" · "))}</p></div>
+      <div><h2 tabindex="-1">${escape(s.name)}</h2><p>${escape([s.label, s.street].filter(Boolean).join(" · "))}</p></div>
       <button type="button" class="iconbtn" data-act="back" aria-label="Fermer la fiche">${icon(ICONS.x)}</button>
     </div>
     <div class="now">${stateLine(s.st)}${s.spans ? `<div>${frise(s.spans)}${TICKS}</div>` : ""}</div>

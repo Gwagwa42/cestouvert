@@ -62,12 +62,14 @@
     .fab { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; color: var(--ink); }
     body > .fab { display: none; }
     @media (max-width: 959px) {
-      /* Sur mobile : pas de boutons de zoom (pincement) ; les contrôles et l'attribution suivent le haut du panneau, et
-         s'effacent avec la carte quand il la couvre. */
+      /* Sur mobile : pas de boutons de zoom (pincement) ; les contrôles et l'attribution suivent le haut du panneau (posé
+         au-dessus de la zone sûre), et s'effacent avec la carte quand il la couvre : la liste porte alors le crédit. */
       .maplibregl-ctrl-group { display: none; }
-      .maplibregl-ctrl-bottom-right { bottom: calc(var(--h, 17.5rem) + 8px); transition: bottom 0.3s var(--ease); }
+      .maplibregl-ctrl-bottom-right { bottom: calc(var(--h, 17.5rem) + max(8px, env(safe-area-inset-bottom))); transition: bottom 0.3s var(--ease); }
       .maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin-right: 12px; }
       .sheet-full .maplibregl-ctrl-bottom-right { display: none; }
+      .sheet-full .credit { display: block; }
+      .sheet-full :is(#list, #card) { padding-bottom: env(safe-area-inset-bottom); }
     }
     .me { width: 18px; height: 18px; border-radius: 50%; background: var(--ink); border: 3px solid var(--pin); box-shadow: 0 0 0 8px color-mix(in srgb, var(--ink) 18%, transparent), 0 1px 4px rgb(0 0 0 / 30%); }
     /* Commerce choisi ou survolé : la pastille de la carte agrandie, son nom dessous. */
@@ -180,7 +182,9 @@
     .head h1 { margin: 0; font-size: 1.5rem; font-weight: 600; line-height: 1.15; letter-spacing: -0.02em; }
     .head p { margin: 2px 0 0; font-size: 0.9375rem; color: var(--muted); font-variant-numeric: tabular-nums; }
     .head p b { color: var(--ink); font-weight: 600; }
-    #collapse, .blank .head { display: none; }
+    #collapse, .blank .head, .credit { display: none; }
+    .credit { margin: 16px 20px; font-size: 0.8125rem; color: var(--muted); }
+    .credit a { color: inherit; text-underline-offset: 3px; }
     .sheet-full #collapse { display: grid; }
 
     /* Liste */
@@ -190,9 +194,9 @@
     .rows li + li { border-top: 1px solid var(--line); }
     /* La ligne déborde de 12 px de chaque côté pour que son fond (survol, focus, choisie) entoure le texte. */
     .row { display: grid; gap: 7px; width: calc(100% + 24px); margin: 0 -12px; padding: 14px 12px; border: 0; border-radius: var(--r-in); background: none; text-align: left; }
-    .row:is(:hover, :focus-visible) { background: var(--tonal); }
+    .row:is(:hover, :focus-visible) { background: var(--sel); }
     .row:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
-    .row[aria-current] { background: var(--sel); box-shadow: 0 0 0 1px var(--line); }
+    .row[aria-current] { background: var(--sel); box-shadow: 0 0 0 1px var(--muted); }
     .l { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 12px; }
     /* Un nom long passe à la ligne dans sa colonne ; la précision de droite ne descend que si elle dépasse 40 % (texte agrandi). */
     .l > :first-child { flex: 1 1 60%; min-width: 0; }
@@ -237,7 +241,7 @@
     .trip { display: grid; gap: 12px; }
     .seg { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 999px; background: var(--tonal); }
     .seg button { min-height: 2.375rem; border: 0; border-radius: 999px; background: none; font-size: 0.9375rem; font-weight: 500; }
-    .seg [aria-pressed=true] { background: var(--surface); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 18%); }
+    .seg [aria-pressed=true] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
     .trip-sum { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 1.0625rem; font-variant-numeric: tabular-nums; }
     .trip-sum p { margin: 0; }
     .trip-sum b { font-size: 1.375rem; font-weight: 600; }
@@ -330,6 +334,7 @@
       </div>
       <p id="msg" class="sr-only" role="status"></p>
       <div id="results" aria-busy="true"></div>
+      <p class="credit">Données © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">les contributeurs d'OpenStreetMap</a></p>
     </div>
     <div id="card" hidden></div>
   </aside>

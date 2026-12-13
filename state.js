@@ -72,6 +72,29 @@ export function countdown(ms) {
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`;
 }
 
+const time = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" });
+const weekday = new Intl.DateTimeFormat("fr-FR", { weekday: "long" });
+// Seuil de « Ferme bientôt » observé sur Google Maps, qui ne le documente pas.
+const SOON = 60 * 60_000;
+// En deçà, le prochain changement se dit en durée (« ferme dans 25 min ») plutôt qu'en heure.
+const COUNTED = 2 * 60 * 60_000;
+// « à 19:30 » le jour même, « mardi 09:00 » un autre jour.
+const changeAt = (next, date) => (next.toDateString() === date.toDateString() ? "à " : `${weekday.format(next)} `) + time.format(next);
+
+/**
+ * État à `date` d'un commerce ouvert (`open`) ou non, qui change à `next` (absent : jamais) : kind (open, soon, closed),
+ * word (libellé court) et detail (prochain changement). `live` (la date est l'instant présent) compte en durée un
+ * changement à moins de deux heures.
+ */
+export function statusAt(open, next, date, live) {
+  if (!next) return open ? { kind: "open", word: "Ouvert", detail: "" } : { kind: "closed", word: "Fermé", detail: "" };
+  const at = changeAt(next, date);
+  const left = live && next - date < COUNTED ? countdown(next - date) : "";
+  if (!open) return { kind: "closed", word: left ? `Ouvre dans ${left}` : "Fermé", detail: left ? at : `ouvre ${at}` };
+  if (next - date <= SOON) return { kind: "soon", word: left ? `Ferme dans ${left}` : "Ferme bientôt", detail: at };
+  return { kind: "open", word: "Ouvert", detail: left ? `ferme dans ${left}` : `ferme ${at}` };
+}
+
 /** Plages [début, fin] en fractions de la journée qui commence à `dayStart`, bornées à 0 et 1 : la frise d'un jour. */
 export const segments = (intervals, dayStart) =>
   intervals.map(([a, b]) => [a, b].map((d) => Math.min(1, Math.max(0, (d - dayStart) / DAY))));

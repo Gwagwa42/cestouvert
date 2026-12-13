@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readState, writeState, matches, momentAt, mergeFavorites, countdown, segments, shortcuts } from "./state.js";
+import { readState, writeState, matches, momentAt, mergeFavorites, countdown, segments, shortcuts, statusAt } from "./state.js";
 
 test("writeState puis readState rend le même état, et garde la position de MapLibre", () => {
   const cases = [
@@ -86,4 +86,22 @@ test("shortcuts ne propose pas un moment déjà passé aujourd'hui", () => {
     [new Date(2026, 11, 13, 11, 0), [{ label: "Ce soir", day: 0, time: "20:00" }, { label: "Demain matin", day: 1, time: "09:00" }]],
   ];
   for (const [now, want] of cases) assert.deepEqual(shortcuts(now), want, now.toString());
+});
+
+test("statusAt compte en durée un changement à moins de deux heures, seulement sur l'instant présent", () => {
+  const date = new Date(2026, 11, 10, 15, 42); // jeudi
+  const at = (h, m = 0, d = 10) => new Date(2026, 11, d, h, m);
+  const cases = [
+    [true, at(19, 30), true, { kind: "open", word: "Ouvert", detail: "ferme à 19:30" }],
+    [true, at(17), true, { kind: "open", word: "Ouvert", detail: "ferme dans 1 h 18" }],
+    [true, at(17), false, { kind: "open", word: "Ouvert", detail: "ferme à 17:00" }],
+    [true, at(16, 30), true, { kind: "soon", word: "Ferme dans 48 min", detail: "à 16:30" }],
+    [true, at(16, 30), false, { kind: "soon", word: "Ferme bientôt", detail: "à 16:30" }],
+    [false, at(16), true, { kind: "closed", word: "Ouvre dans 18 min", detail: "à 16:00" }],
+    [false, at(16), false, { kind: "closed", word: "Fermé", detail: "ouvre à 16:00" }],
+    [false, at(9, 0, 11), true, { kind: "closed", word: "Fermé", detail: "ouvre vendredi 09:00" }],
+    [true, undefined, true, { kind: "open", word: "Ouvert", detail: "" }],
+    [false, undefined, true, { kind: "closed", word: "Fermé", detail: "" }],
+  ];
+  for (const [open, next, live, want] of cases) assert.deepEqual(statusAt(open, next, date, live), want, `${open} ${next} ${live}`);
 });

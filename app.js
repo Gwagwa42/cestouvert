@@ -183,7 +183,7 @@ function goTo(f) {
 
 // Rend le focus à l'élément de même rang après une réécriture de `container`, qui détruit l'élément qui l'avait.
 function keepFocus(container, rewrite) {
-  const controls = () => [...container.querySelectorAll("button, a, input")];
+  const controls = () => [...container.querySelectorAll("button, a, input, [tabindex]")];
   const at = controls().indexOf(document.activeElement);
   rewrite();
   if (at >= 0) controls()[at]?.focus({ preventScroll: true });
@@ -252,36 +252,49 @@ function rows(shown) {
   return { html: more + html, first: sections[0][1][0] };
 }
 
+// « 42 ouverts sur 118 », suivi du moment choisi.
+function summary(pool) {
+  const open = pool.filter((s) => isOpen(s.st)).length;
+  const moment = state.moment ? ` · ${dayName(state.moment.day).toLowerCase()} à ${state.moment.time}` : "";
+  return pool.length ? `<b>${open}</b> ouvert${open > 1 ? "s" : ""} sur ${pool.length}${moment}` : "";
+}
+
+// Liste, état vide ou chargement. Rend le commerce de la première ligne (null sans liste) et dit si le HTML a été réécrit.
+function renderList(pool) {
+  const loading = blocker === LOADING;
+  const blank = loading ? null : emptyFor(pool);
+  const list = blank || loading ? null : rows(visible.slice(0, MAX_ROWS));
+  emptyAction = blank?.action;
+  $("list").classList.toggle("blank", Boolean(blank));
+  if (!loading) {
+    $("summary").innerHTML = summary(pool);
+    $("results").removeAttribute("aria-busy");
+  }
+  const count = plural(visible.length, "résultat");
+  // Écrit seulement quand il change : la région est lue par les lecteurs d'écran.
+  if ($("msg").textContent !== count) $("msg").textContent = count;
+  return { first: list?.first ?? null, rewritten: paint($("results"), blank ? empty(blank) : list?.html ?? SKELETON) };
+}
+
+function renderCard(picked, at) {
+  $("card").hidden = !picked;
+  return paint($("card"), picked ? card(framed(picked), { fav: picked.id in favorites, trip: trip?.id === picked.id ? trip : null, days: week(picked.hours, at) }) : "");
+}
+
 function render() {
   const pool = state.favorites ? favoriteShops() : zone;
   const at = when();
-  visible = pool.filter((s) => matches(s, { ...state, query: $("q").value.trim(), favoriteIds: new Set(Object.keys(favorites)) }));
+  const filters = { ...state, query: $("q").value.trim(), favoriteIds: new Set(Object.keys(favorites)) };
+  visible = pool.filter((s) => matches(s, filters));
   const picked = selectedShop();
   // La carte regroupe les pastilles et tient toute la zone ; la liste s'arrête aux plus proches du centre.
   setShops(visible, picked);
   root.style.setProperty("--now", (at - new Date(at.getFullYear(), at.getMonth(), at.getDate())) / DAY);
-
-  const blank = blocker === LOADING ? null : emptyFor(pool);
-  const list = blank || blocker === LOADING ? null : rows(visible.slice(0, MAX_ROWS));
-  emptyAction = blank?.action;
-  $("list").classList.toggle("blank", Boolean(blank));
-  if (blocker !== LOADING) {
-    const open = pool.filter((s) => isOpen(s.st)).length;
-    const moment = state.moment ? ` · ${dayName(state.moment.day).toLowerCase()} à ${state.moment.time}` : "";
-    $("summary").innerHTML = pool.length ? `<b>${open}</b> ouvert${open > 1 ? "s" : ""} sur ${pool.length}${moment}` : "";
-    $("results").removeAttribute("aria-busy");
-  }
-  let resized = paint($("results"), blank ? empty(blank) : list?.html ?? SKELETON);
-  const count = plural(visible.length, "résultat");
-  // Écrit seulement quand il change : la région est lue par les lecteurs d'écran.
-  if ($("msg").textContent !== count) $("msg").textContent = count;
-
-  $("card").hidden = !picked;
-  resized = paint($("card"), picked ? card(framed(picked), { fav: picked.id in favorites, trip: trip?.id === picked.id ? trip : null, days: week(picked.hours, at) }) : "") || resized;
+  const { first, rewritten } = renderList(pool);
   // L'aperçu du panneau prend la hauteur de son contenu : à remesurer quand il change.
-  if (resized) showSheet(state.sheet);
+  if (renderCard(picked, at) || rewritten) showSheet(state.sheet);
   // Sur mobile, panneau replié, le premier commerce de la liste est celui que la carte met en avant.
-  if (!wide.matches) spotlight(state.sheet === "peek" && !picked ? list?.first ?? null : null);
+  if (!wide.matches) spotlight(state.sheet === "peek" && !picked ? first : null);
   if (root.classList.contains("searching")) renderFound();
 }
 
@@ -313,13 +326,14 @@ function mapPadding() {
 }
 
 // Ouvrir une fiche ajoute une entrée d'historique : le bouton Retour la referme et la carte revient à sa vue d'avant
-// (MapLibre relit sa clé `map`). D'une fiche à l'autre, l'entrée est remplacée.
+// (MapLibre relit sa clé `map`). D'une fiche à l'autre, l'entrée est gardée : une fiche venue d'un lien partagé n'en a pas ajouté.
 function select(id) {
-  const entry = state.selected ? "replaceState" : "pushState";
+  const opening = !state.selected;
   Object.assign(state, { selected: id, sheet: "peek" });
   if (trip && trip.id !== id) closeRoute();
   closeSearch();
-  history[entry]({ card: true }, "", writeState(state, location.hash));
+  if (opening) history.pushState({ card: true }, "", writeState(state, location.hash));
+  else sync();
   draw();
   const s = selectedShop();
   // Décalage plutôt que `padding` : un padding passé à flyTo resterait sur la carte et déplacerait le centre des distances.
@@ -327,22 +341,33 @@ function select(id) {
   $("card").querySelector("h2")?.focus({ preventScroll: true });
 }
 
+// Lien de l'entrée de la fiche, gardé le temps que la croix ou Échap la quitte : la carte reste où elle est.
+// Le bouton Retour du navigateur, lui, la ramène à sa vue d'avant l'ouverture.
+let stay = null;
 function closeCard() {
-  if (history.state?.card) return history.back();
+  if (history.state?.card) {
+    stay = location.hash;
+    return history.back();
+  }
   // Fiche ouverte par un lien partagé : pas d'entrée d'historique à quitter.
   history.replaceState(null, "", writeState({ ...state, selected: null }, location.hash));
   restore();
 }
 
-// Après Retour ou Suivant du navigateur : l'état est relu dans le lien, rien n'y est écrit.
+// Après Retour ou Suivant du navigateur : seuls la fiche et le cran sont relus dans le lien. Les filtres changés entre-temps
+// restent, et sont réécrits dans l'entrée retrouvée.
 function restore() {
   const left = state.selected;
-  Object.assign(state, readState(location.hash));
+  const { selected, sheet } = readState(location.hash);
+  Object.assign(state, { selected, sheet });
   if (trip && trip.id !== state.selected) closeRoute();
   draw();
-  // La liste a pu être retriée autour du commerce : sa ligne reprend le focus.
-  // Sans défilement au cran bas du mobile : faire défiler la liste y agrandit le panneau.
-  if (left && !state.selected) $("results").querySelector(`[data-id="${left}"]`)?.focus({ preventScroll: !wide.matches && state.sheet === "peek" });
+  // Écrit avant que MapLibre ne relise sa clé `map` (hashchange suit popstate).
+  history.replaceState(history.state, "", writeState(state, stay ?? location.hash));
+  stay = null;
+  // La liste a pu être retriée autour du commerce : sa ligne reprend le focus. Sans défilement au cran bas du mobile :
+  // faire défiler la liste y agrandit le panneau.
+  if (left && !state.selected) $("results").querySelector(`[data-id="${CSS.escape(left)}"]`)?.focus({ preventScroll: !wide.matches && state.sheet === "peek" });
 }
 addEventListener("popstate", restore);
 
@@ -465,10 +490,13 @@ function renderFound() {
 }
 function closeSearch() {
   root.classList.remove("searching");
+  $("sheet").inert = false;
   $("q").blur();
 }
 $("q").addEventListener("focus", () => {
   root.classList.add("searching");
+  // La vue de recherche recouvre le panneau : il sort de la tabulation tant qu'elle est ouverte.
+  $("sheet").inert = true;
   renderFound();
 });
 $("back").onclick = closeSearch;
@@ -518,9 +546,12 @@ $("moment").addEventListener("beforetoggle", (e) => {
   if (e.newState !== "open") return;
   $("day").value = state.moment?.day ?? new Date().getDay();
   if (state.moment) $("at").value = state.moment.time;
+  const today = new Date().getDay();
   const option = (label, m) => {
     const pressed = m ? sameMoment(m) : !state.moment;
-    return `<button type="button" class="opt"${m ? ` data-day="${m.day}" data-time="${m.time}"` : ""} aria-pressed="${pressed}">${label}<span>${m?.time ?? ""}${pressed ? icon(ICONS.check, 18) : ""}</span></button>`;
+    // « ven. 09:00 » quand le libellé (« Demain matin ») ne nomme pas le jour.
+    const day = !m || m.day === today || label === dayName(m.day) ? "" : `${dayName(m.day).slice(0, 3).toLowerCase()}. `;
+    return `<button type="button" class="opt"${m ? ` data-day="${m.day}" data-time="${m.time}"` : ""} aria-pressed="${pressed}">${label}<span>${day}${m?.time ?? ""}${pressed ? icon(ICONS.check, 18) : ""}</span></button>`;
   };
   $("moments").innerHTML = option("Maintenant") + shortcuts(new Date()).map((m) => option(m.label, m)).join("");
 });
