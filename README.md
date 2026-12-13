@@ -10,8 +10,8 @@ node --test                   # décisions de state.js : lien partageable, filtr
 ```
 
 Le lien de la page porte la vue : `#map=zoom/lat/lon` (écrit par MapLibre), puis `r` (rayon), `o=1` (ouverts), `f=1`
-(favoris), `t=jour-HH:MM` (« Ouvert à… », 0 = dimanche), `s` (commerce ouvert, ex. `node/123`) et `p` (hauteur du panneau :
-`half` ou `full`). Les favoris restent dans le navigateur (`localStorage`, clé `favoris`).
+(favoris), `t=jour-HH:MM` (« Ouvert à… », 0 = dimanche), `s` (commerce ouvert, ex. `node/123`) et `p=full` (panneau mobile agrandi ;
+sans `p`, il reste en aperçu). Les favoris restent dans le navigateur (`localStorage`, clé `favoris`).
 
 ## Rafraîchir les données
 
@@ -29,8 +29,8 @@ python3 scripts/build-tiles.py cache/france-latest.osm.pbf tiles                
 
 ## Services tiers
 
-- Carte : [MapLibre GL JS](https://maplibre.org/) 6.22.0 (jsDelivr) et fonds [OpenFreeMap](https://openfreemap.org/)
-  Positron et Dark, sans clé ; attribution OpenFreeMap, OpenMapTiles et OpenStreetMap affichée par la carte.
+- Carte : [MapLibre GL JS](https://maplibre.org/) 6.22.0 (jsDelivr) et fond [OpenFreeMap](https://openfreemap.org/)
+  Liberty, sans clé, recoloré par `map.js` aux couleurs de l'interface (clair et sombre) ; attribution OpenFreeMap, OpenMapTiles et OpenStreetMap affichée par la carte.
 - Police : [Geist](https://vercel.com/font) (licence OFL), servie depuis `fonts/`.
 
 - Recherche de ville : [API Adresse](https://adresse.data.gouv.fr/outils/api-doc/adresse) de l'État.
