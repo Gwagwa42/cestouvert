@@ -111,9 +111,10 @@ async function refresh() {
   blocker = null;
   if (found.some((s) => s.id in favorites)) saveFavorites(mergeFavorites(favorites, found.map((s) => s.row)));
   zone = place(found.filter((s) => b.contains([s.lon, s.lat])));
-  // Liste retriée autour du nouveau centre : elle repart du haut.
+  // Liste retriée autour du nouveau centre : elle repart du haut, puis montre la ligne du commerce dont la fiche est à côté.
   $("list").scrollTop = 0;
   render();
+  $("results").querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
 }
 
 function saveFavorites(next) {
