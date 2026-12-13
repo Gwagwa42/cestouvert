@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Qui est ouvert ?</title>
+  <link rel="preload" href="fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@6.22.0/dist/maplibre-gl.css">
+  <style>
+    @font-face { font-family: "Geist"; src: url("fonts/geist-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+    :root {
+      color-scheme: light dark;
+      /* Statuts : bleu Okabe-Ito pour ouvert, ambre et orange vif de la palette G42 pour « bientôt » et fermé. */
+      --bg: #f7f6f3; --surface: #ffffff; --tonal: #efede8; --line: #e6e3dc; --ink: #16171b; --muted: #5d6068;
+      --accent: #b3123c; --on-accent: #ffffff;
+      --open: #0072b2; --soon: #5c4f00; --closed: #ad3d00; --unknown: #5d6068; --on-status: #ffffff;
+      --shadow: 0 1px 2px rgb(22 23 27 / 8%), 0 8px 28px rgb(22 23 27 / 14%);
+      --radius-sm: 8px; --radius: 12px; --radius-lg: 16px;
+      --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+      --font: "Geist", system-ui, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111214; --surface: #1b1c1f; --tonal: #26272b; --line: #303136; --ink: #eeeef0; --muted: #a5a7ad;
+        --accent: #f0587c; --on-accent: #111214;
+        --open: #56b4e9; --soon: #f0e442; --closed: #ff8c1a; --unknown: #a5a7ad; --on-status: #111214;
+        --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 10px 30px rgb(0 0 0 / 45%);
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body { margin: 0; overflow: hidden; font: 400 1rem/1.5 var(--font); color: var(--ink); background: var(--bg); -webkit-font-smoothing: antialiased; }
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+    /* Carte et contrôles */
+    #map { position: fixed; inset: 0; }
+    .maplibregl-map { font: inherit; }
+    .maplibregl-ctrl-top-right { top: max(12px, env(safe-area-inset-top)); right: 4px; }
+    .maplibregl-ctrl-group { border-radius: 22px; background: var(--surface); box-shadow: var(--shadow) !important; overflow: hidden; }
+    .maplibregl-ctrl-group button { width: 44px; height: 44px; }
+    .maplibregl-ctrl-group button + button { border-top-color: var(--line); }
+    .maplibregl-ctrl-attrib.maplibregl-compact { background: var(--surface); color: var(--muted); }
+    .maplibregl-ctrl-attrib a { color: inherit; }
+    /* Attribution (OSM, OpenFreeMap, FOSSGIS) obligatoire : sur mobile, elle suit le haut du panneau. */
+    @media (max-width: 959px) { .maplibregl-ctrl-bottom-right { bottom: var(--h, 180px); } }
+    @media (prefers-color-scheme: dark) { :is(.maplibregl-ctrl button .maplibregl-ctrl-icon, .maplibregl-ctrl-attrib-button) { filter: invert(1); } }
+    #locate {
+      position: fixed; z-index: 2; top: calc(max(12px, env(safe-area-inset-top)) + 100px); right: 14px; display: grid; place-items: center;
+      width: 44px; height: 44px; border: 0; border-radius: 50%; color: var(--ink); background: var(--surface); box-shadow: var(--shadow);
+    }
+    .me { width: 18px; height: 18px; border-radius: 50%; background: var(--accent); border: 3px solid #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 30%); }
+    .me::after { content: ""; position: absolute; inset: -11px; border-radius: 50%; background: var(--accent); opacity: 0.2; animation: halo 2.4s var(--ease) infinite; }
+    @keyframes halo { 50% { scale: 1.25; opacity: 0.08; } }
+
+    /* Panneau : glissant à trois crans sur mobile, flottant à gauche sur grand écran */
+    .sheet {
+      position: fixed; z-index: 3; left: 0; right: 0; bottom: 0; height: var(--h, 180px); max-height: 92dvh;
+      display: flex; flex-direction: column; background: var(--surface);
+      border-radius: 20px 20px 0 0; box-shadow: 0 -1px 0 var(--line), 0 -8px 30px rgb(22 23 27 / 10%);
+      transition: height 0.28s var(--ease);
+    }
+    .sheet.dragging { transition: none; }
+    .grip { flex: none; display: grid; place-items: center; width: 100%; height: 24px; padding: 0; border: 0; background: none; touch-action: none; }
+    .grip::before { content: ""; width: 36px; height: 5px; border-radius: 3px; background: var(--muted); }
+    .scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+    .top { padding: 2px 16px 0; display: grid; gap: 14px; touch-action: none; }
+    .top:has(input:focus) { touch-action: auto; }
+    @media (min-width: 960px) {
+      .sheet { left: 12px; top: 12px; bottom: 12px; right: auto; width: 400px; height: auto; max-height: none; border-radius: var(--radius-lg); box-shadow: var(--shadow); transition: none; }
+      .grip { display: none; }
+      .top { padding-top: 20px; touch-action: auto; }
+    }
+
+    /* Recherche */
+    .search { position: relative; }
+    .search > svg { position: absolute; left: 14px; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
+    #q { width: 100%; min-height: 48px; padding: 0 44px; border: 0; border-radius: var(--radius); background: var(--tonal); font-size: 1.0625rem; }
+    #q::placeholder { color: var(--muted); }
+    #q::-webkit-search-cancel-button { display: none; }
+    #clear { position: absolute; right: 4px; top: 50%; translate: 0 -50%; display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 50%; color: var(--muted); background: none; }
+    #q:placeholder-shown + #clear { display: none; }
+    .where { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; }
+    .where h1 { margin: 0; font-size: 1.5rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
+    .where p { margin: 2px 0 0; color: var(--muted); font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
+    #clock::first-letter { text-transform: uppercase; }
+    #summary { font-size: 0.9375rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    #summary b { color: var(--ink); font-weight: 600; }
+
+    /* Puces */
+    .chips { display: flex; gap: 8px; overflow-x: auto; margin: 14px 0 0; padding: 2px 16px 6px; scrollbar-width: none; }
+    @media (min-width: 960px) { .chips { flex-wrap: wrap; } }
+    .chip {
+      flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: 999px;
+      border: 1px solid var(--line); background: var(--surface); font-size: 0.9375rem; font-weight: 500;
+    }
+    .chip svg { color: var(--muted); }
+    .chip[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+    .chip[aria-pressed=true] svg { color: inherit; }
+    .chip.moment { background: var(--tonal); border-color: transparent; }
+    .chip.moment.set { background: var(--ink); color: var(--surface); }
+    .chip.moment.set svg { color: inherit; }
+
+    /* Liste */
+    .sec { padding: 16px 16px 0; }
+    .sec h2 { display: flex; justify-content: space-between; margin: 0 0 2px; font-size: 0.875rem; font-weight: 600; color: var(--muted); }
+    .sec h2 span { font-weight: 500; font-variant-numeric: tabular-nums; }
+    .sec ul { list-style: none; margin: 0; padding: 0; }
+    .sec li + li { border-top: 1px solid var(--line); }
+    .item {
+      display: grid; grid-template-columns: 40px 1fr auto; gap: 14px; align-items: center; width: 100%; padding: 12px 0;
+      border: 0; background: none; text-align: left; border-radius: var(--radius-sm);
+    }
+    .item:hover .name { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+    .item:focus-visible { outline-offset: -2px; }
+    .ico { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--tonal); }
+    .city .ico { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
+    .txt { min-width: 0; display: grid; }
+    .name { font-size: 1.0625rem; font-weight: 600; line-height: 1.3; }
+    .meta { font-size: 0.875rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .state { display: flex; align-items: center; gap: 7px; margin-top: 3px; font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
+    .state b { font-weight: 600; }
+    .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 2px solid currentColor; }
+    .open .dot { background: currentColor; }
+    .soon .dot { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+    .unknown .dot { border-style: dotted; }
+    .open :is(.state b, .dot) { color: var(--open); } .soon :is(.state b, .dot) { color: var(--soon); }
+    .closed :is(.state b, .dot) { color: var(--closed); } .unknown :is(.state b, .dot) { color: var(--unknown); }
+    .fav { color: var(--accent); }
+    .more { margin: 12px 16px 0; color: var(--muted); font-size: 0.875rem; }
+
+    /* Fiche */
+    .card { padding: 4px 16px 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+    .card-rest { display: grid; gap: 20px; }
+    .card h2:focus { outline: none; }
+    .card-top { display: flex; align-items: flex-start; gap: 12px; touch-action: none; }
+    .card-top > div { min-width: 0; }
+    @media (min-width: 960px) { .card { padding-top: 20px; } }
+    .round { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 50%; background: var(--tonal); }
+    .card h2 { overflow-wrap: anywhere; margin: 0; font-size: 1.5rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
+    .card .sub { margin: 4px 0 0; color: var(--muted); font-size: 0.9375rem; }
+    .card .state { font-size: 1.0625rem; margin-top: 8px; }
+    /* Cinq actions par ligne au plus ; avec un texte agrandi, elles passent à la ligne au lieu de déborder. */
+    .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(4.25rem, 1fr)); gap: 8px; }
+    .act {
+      display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 64px; padding: 6px 2px; border: 0;
+      border-radius: var(--radius); background: var(--tonal); font-size: 0.8125rem; font-weight: 600; text-decoration: none; color: var(--ink);
+    }
+    .act.primary { background: var(--accent); color: var(--on-accent); }
+    .act[aria-pressed=true] { color: var(--accent); }
+    .act[aria-pressed=true] svg { fill: currentColor; }
+    .trip { display: grid; gap: 12px; padding: 14px; border-radius: var(--radius); border: 1px solid var(--line); }
+    .seg { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 10px; background: var(--tonal); }
+    .seg button { min-height: 36px; border: 0; border-radius: var(--radius-sm); background: none; font-size: 0.9375rem; font-weight: 600; color: var(--muted); }
+    .seg [aria-pressed=true] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 12%); }
+    .trip-sum { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
+    .trip-sum p { margin: 0; }
+    .trip-sum b { font-size: 1.375rem; font-weight: 600; color: var(--ink); }
+    .link { padding: 8px 0; border: 0; background: none; color: var(--muted); font-size: 0.875rem; text-decoration: underline; text-underline-offset: 3px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
+    caption { text-align: left; font-weight: 600; padding-bottom: 6px; }
+    th { text-align: left; font-weight: 400; padding: 5px 12px 5px 0; }
+    th::first-letter { text-transform: uppercase; }
+    td { color: var(--muted); text-align: right; }
+    .today :is(th, td) { font-weight: 600; color: var(--ink); }
+    .note { margin: 0; color: var(--muted); font-size: 0.9375rem; }
+
+    /* États */
+    .empty { margin: 16px; padding: 28px 20px; display: grid; justify-items: center; gap: 14px; text-align: center; border-radius: var(--radius); background: var(--bg); }
+    .empty .big { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--tonal); color: var(--muted); }
+    .empty p { margin: 0; color: var(--muted); max-width: 32ch; }
+    .empty p b { display: block; color: var(--ink); font-weight: 600; margin-bottom: 2px; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0;
+      border-radius: var(--radius-sm); font-weight: 600; font-size: 0.9375rem; background: var(--accent); color: var(--on-accent);
+    }
+    .btn.quiet { background: var(--tonal); color: var(--ink); }
+    .skel { display: grid; grid-template-columns: 40px 1fr; gap: 14px; padding: 14px 16px; }
+    .skel i { display: block; border-radius: 6px; background: var(--tonal); }
+    .skel > i { width: 40px; height: 40px; border-radius: 10px; }
+    .skel div { display: grid; gap: 8px; align-content: center; } .skel div i { height: 12px; } .skel div i:last-child { width: 55%; }
+
+    /* « Ouvert à… » et message bref */
+    #moment {
+      width: min(360px, calc(100vw - 32px)); padding: 16px; border: 0; border-radius: var(--radius); background: var(--surface);
+      color: var(--ink); box-shadow: var(--shadow);
+    }
+    #moment::backdrop { background: rgb(0 0 0 / 25%); }
+    #moment form { display: grid; gap: 14px; }
+    #moment h2 { margin: 0; font-size: 1rem; font-weight: 600; }
+    .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin: 0; padding: 0; border: 0; }
+    .days button { min-height: 36px; padding: 0; border: 0; border-radius: var(--radius-sm); background: var(--tonal); font-size: 0.875rem; font-weight: 600; }
+    .days [aria-pressed=true] { background: var(--ink); color: var(--surface); }
+    #at { min-height: 44px; padding: 0 12px; border: 0; border-radius: var(--radius-sm); background: var(--tonal); font-variant-numeric: tabular-nums; }
+    .btns { display: flex; justify-content: space-between; gap: 8px; }
+    #toast {
+      position: fixed; z-index: 5; left: 50%; translate: -50% 0; top: max(16px, env(safe-area-inset-top)); padding: 10px 16px; border-radius: 999px;
+      background: var(--ink); color: var(--surface); font-size: 0.9375rem; font-weight: 500; box-shadow: var(--shadow);
+    }
+    #toast:empty { opacity: 0; pointer-events: none; }
+    @media (prefers-reduced-motion: reduce) { *, *::after { transition: none !important; animation: none !important; } }
+  </style>
+</head>
+<body>
+  <div id="map" role="region" aria-label="Carte des commerces"></div>
+  <button id="locate" type="button" aria-label="Autour de moi" title="Autour de moi">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 22 2l-9 19-2-8z"/></svg>
+  </button>
+
+  <aside id="sheet" class="sheet" aria-label="Commerces">
+    <button id="grip" class="grip" type="button" aria-label="Agrandir le panneau"></button>
+    <div id="scroll" class="scroll">
+      <div id="list">
+        <div class="top" data-peek>
+          <form id="searchForm" class="search" role="search">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+            <input id="q" type="search" placeholder="Commerce, rue ou ville" aria-label="Rechercher un commerce, une rue ou une ville" autocomplete="off" enterkeyhint="search">
+            <button id="clear" type="button" aria-label="Effacer la recherche"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+          </form>
+          <div class="where">
+            <div><h1 id="place">Autour de vous</h1><p id="clock"></p></div>
+            <span id="summary"></span>
+          </div>
+        </div>
+        <div id="below">
+          <div id="chips" class="chips" role="group" aria-label="Filtres"></div>
+          <p id="msg" class="sr-only" role="status"></p>
+          <div id="results" aria-busy="true">
+            <div class="skel"><i></i><div><i></i><i></i></div></div><div class="skel"><i></i><div><i></i><i></i></div></div>
+            <div class="skel"><i></i><div><i></i><i></i></div></div><div class="skel"><i></i><div><i></i><i></i></div></div>
+          </div>
+        </div>
+      </div>
+      <div id="card" hidden></div>
+    </div>
+  </aside>
+
+  <div id="moment" popover>
+    <form method="dialog">
+      <h2 id="momentTitle">Ouvert à…</h2>
+      <fieldset class="days" aria-labelledby="momentTitle" id="days"></fieldset>
+      <input id="at" type="time" aria-label="Heure" value="10:00" required>
+      <div class="btns">
+        <button type="button" id="now" class="btn quiet">Revenir à maintenant</button>
+        <button type="submit" class="btn">Appliquer</button>
+      </div>
+    </form>
+  </div>
+  <p id="toast" role="status"></p>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
