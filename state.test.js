@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readState, writeState, matches, momentAt, mergeFavorites } from "./state.js";
+import { readState, writeState, matches, momentAt, mergeFavorites, countdown, segments, shortcuts } from "./state.js";
 
 test("writeState puis readState rend le même état, et garde la position de MapLibre", () => {
   const cases = [
     { group: "", openOnly: false, favorites: false, moment: null, selected: null, sheet: "peek" },
-    { group: "food", openOnly: true, favorites: true, moment: { day: 0, time: "10:00" }, selected: "node/123", sheet: "half" },
+    { group: "food", openOnly: true, favorites: true, moment: { day: 0, time: "10:00" }, selected: "node/123", sheet: "full" },
   ];
   for (const state of cases) {
     const hash = writeState(state, "#map=15/48.7712/5.1601");
@@ -18,6 +18,8 @@ test("readState ignore les valeurs invalides", () => {
   const cases = [
     ["", { group: "", openOnly: false, favorites: false, moment: null, selected: null, sheet: "peek" }],
     ["#map=3/1/2&t=9-99:00&p=huge&o=oui&r=inconnu", { group: "", openOnly: false, favorites: false, moment: null, selected: null, sheet: "peek" }],
+    // Cran intermédiaire des anciens liens partagés.
+    ["#p=half", { group: "", openOnly: false, favorites: false, moment: null, selected: null, sheet: "peek" }],
   ];
   for (const [hash, want] of cases) assert.deepEqual(readState(hash), want);
 });
@@ -55,4 +57,33 @@ test("mergeFavorites remplace la ligne stockée par celle de la tuile, sans ajou
   const stored = { "node/1": [1, 2, "node/1", "Ancien nom"], "node/2": [3, 4, "node/2", "Autre"] };
   const rows = [[1, 2, "node/1", "Nouveau nom"], [5, 6, "node/9", "Pas favori"]];
   assert.deepEqual(mergeFavorites(stored, rows), { "node/1": rows[0], "node/2": stored["node/2"] });
+});
+
+test("countdown dit la durée en minutes, puis en heures et minutes", () => {
+  const cases = [[20_000, "1 min"], [25 * 60_000, "25 min"], [59.4 * 60_000, "59 min"], [60 * 60_000, "1 h 00"], [70 * 60_000, "1 h 10"]];
+  for (const [ms, want] of cases) assert.equal(countdown(ms), want);
+});
+
+test("segments rend les plages en fractions de la journée, bornées à ses limites", () => {
+  const day = new Date(2026, 11, 10);
+  const at = (h, d = 10) => new Date(2026, 11, d, h);
+  const cases = [
+    [[], []],
+    [[[at(6), at(12)], [at(18), at(24)]], [[0.25, 0.5], [0.75, 1]]],
+    [[[at(22, 9), at(3)], [at(21), at(2, 11)]], [[0, 0.125], [0.875, 1]]],
+  ];
+  for (const [intervals, want] of cases) assert.deepEqual(segments(intervals, day), want);
+});
+
+test("shortcuts ne propose pas un moment déjà passé aujourd'hui", () => {
+  const evening = { label: "Ce soir", day: 4, time: "20:00" };
+  const sunday = { label: "Dimanche", day: 0, time: "10:00" };
+  const cases = [
+    [new Date(2026, 11, 10, 15, 42), [evening, { label: "Demain matin", day: 5, time: "09:00" }, sunday]], // jeudi
+    [new Date(2026, 11, 10, 20, 30), [{ label: "Demain matin", day: 5, time: "09:00" }, sunday]],
+    [new Date(2026, 11, 12, 15, 42), [{ label: "Ce soir", day: 6, time: "20:00" }, { label: "Demain matin", day: 0, time: "09:00" }, sunday]], // samedi
+    [new Date(2026, 11, 13, 9, 0), [{ label: "Ce soir", day: 0, time: "20:00" }, { label: "Demain matin", day: 1, time: "09:00" }, sunday]], // dimanche
+    [new Date(2026, 11, 13, 11, 0), [{ label: "Ce soir", day: 0, time: "20:00" }, { label: "Demain matin", day: 1, time: "09:00" }]],
+  ];
+  for (const [now, want] of cases) assert.deepEqual(shortcuts(now), want, now.toString());
 });

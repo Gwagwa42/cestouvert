@@ -1,4 +1,5 @@
-// Carte vectorielle : fond OpenFreeMap, commerces en pastilles regroupées, tracé d'itinéraire, position de l'utilisateur.
+// Carte vectorielle : fond OpenFreeMap recoloré, commerces en pastilles regroupées, commerce choisi ou survolé en
+// marqueur, tracé d'itinéraire, position de l'utilisateur.
 import * as maplibregl from "https://cdn.jsdelivr.net/npm/maplibre-gl@6.22.0/dist/maplibre-gl.mjs";
 import { GROUPS } from "./categories.js";
 
@@ -49,13 +50,14 @@ export const map = new maplibregl.Map({
   pitchWithRotate: false,
 });
 map.touchZoomRotate.disableRotation();
-map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+// « Autour de moi » (bouton de la page) puis le zoom s'empilent au-dessus de l'attribution, en bas à droite.
+map.addControl({ onAdd: () => document.getElementById("locate"), onRemove() {} }, "bottom-right");
+map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
 const loadStyle = () => map.setStyle(STYLE, { diff: false, transformStyle: recolor });
 loadStyle();
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", loadStyle);
 
 let shops = EMPTY;
-let picked = EMPTY;
 let route = EMPTY;
 
 // Pastille de 32 px dessinée en SVG, à l'icône du rayon. La forme porte l'état autant que la couleur : anneau plein,
@@ -99,11 +101,9 @@ map.on("style.load", () => {
     clusterProperties: { open: ["+", ["match", ["get", "kind"], ["open", "soon"], 1, 0]] },
   });
   const openColor = ["case", [">", ["get", "open"], 0], token("open"), token("muted")];
-  // Le commerce sélectionné a sa propre source, hors regroupement, pour rester visible quel que soit le zoom.
-  map.addSource("picked", { type: "geojson", data: picked });
   map.addSource("route", { type: "geojson", data: route, attribution: ROUTE_CREDIT });
   const routeVisible = route.features.length ? "visible" : "none";
-  map.addLayer({ id: "route-case", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round", visibility: routeVisible }, paint: { "line-color": token("surface"), "line-width": 10 } });
+  map.addLayer({ id: "route-case", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round", visibility: routeVisible }, paint: { "line-color": token("pin"), "line-width": 10 } });
   map.addLayer({ id: "route", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round", visibility: routeVisible }, paint: { "line-color": token("accent"), "line-width": 6 } });
   map.addLayer({
     id: "clusters", type: "circle", source: "shops", filter: ["has", "point_count"],
@@ -118,21 +118,18 @@ map.on("style.load", () => {
     paint: { "text-color": openColor },
   });
   const pastille = ["concat", ["get", "group"], "-", ["get", "kind"]];
-  // Sous `minPinZoom`, les commerces fermés ou sans horaires ne sont qu'un signe : les ouverts ressortent.
-  const pins = (size, minLabelZoom, minPinZoom) => ({
-    type: "symbol",
+  map.addLayer({
+    id: "shops", type: "symbol", source: "shops", filter: ["!", ["has", "point_count"]],
     layout: {
-      "icon-image": ["step", ["zoom"], ["match", ["get", "kind"], ["open", "soon"], pastille, ["concat", "dot-", ["get", "kind"]]], minPinZoom, pastille],
-      "icon-size": size,
+      // Avant le zoom 17, les commerces fermés ou sans horaires ne sont qu'un signe : les ouverts ressortent.
+      "icon-image": ["step", ["zoom"], ["match", ["get", "kind"], ["open", "soon"], pastille, ["concat", "dot-", ["get", "kind"]]], 17, pastille],
       "icon-overlap": "always",
       "symbol-sort-key": ["match", ["get", "kind"], ["open", "soon"], 2, 1],
-      "text-field": ["step", ["zoom"], "", minLabelZoom, ["get", "name"]],
-      "text-font": ["Noto Sans Bold"], "text-size": 12, "text-anchor": "top", "text-offset": [0, 1.3 * size], "text-optional": true,
+      "text-field": ["step", ["zoom"], "", 16, ["get", "name"]],
+      "text-font": ["Noto Sans Bold"], "text-size": 12, "text-anchor": "top", "text-offset": [0, 1.3], "text-optional": true,
     },
     paint: { "text-color": token("ink"), "text-halo-color": token("m-land"), "text-halo-width": 1.5 },
   });
-  map.addLayer({ id: "shops", source: "shops", filter: ["!", ["has", "point_count"]], ...pins(1, 16, 17) });
-  map.addLayer({ id: "picked", source: "picked", ...pins(1.4, 0, 0) });
 });
 
 for (const layer of ["shops", "clusters"]) {
@@ -159,13 +156,30 @@ const collection = (list) => ({
   })),
 });
 
-/** Remplace les commerces affichés ; `selected` (commerce ou null) est grossi, nommé et jamais regroupé. */
+// Marqueur HTML d'un commerce mis en avant : la pastille agrandie et son nom, hors regroupement, animés par la feuille de style.
+const marker = (className) => new maplibregl.Marker({ element: Object.assign(document.createElement("div"), { className }) });
+const chosen = marker("pin sel");
+const spotted = marker("pin");
+function put(mark, shop) {
+  // Reposé seulement si le commerce, son état ou le thème change : chaque pose rejoue l'animation d'apparition.
+  const key = shop && `${shop.id} ${shop.st.kind} ${token("pin")}`;
+  if (mark.key === key) return;
+  mark.key = key;
+  if (!shop) return mark.remove();
+  mark.getElement().innerHTML = `${pin(shop.group, shop.st.kind)}<span></span>`;
+  mark.getElement().lastChild.textContent = shop.name;
+  mark.setLngLat([shop.lon, shop.lat]).addTo(map);
+}
+
+/** Remplace les commerces affichés ; `selected` (commerce ou null) passe en marqueur agrandi et nommé. */
 export function setShops(list, selected) {
   shops = collection(list.filter((s) => s.id !== selected?.id));
-  picked = collection(selected ? [selected] : []);
   map.getSource("shops")?.setData(shops);
-  map.getSource("picked")?.setData(picked);
+  put(chosen, selected);
 }
+
+/** Met en avant `shop` (ligne survolée ou en tête de liste), ou plus aucun commerce si null. */
+export const spotlight = (shop) => put(spotted, shop);
 
 /** Trace `geometry` (GeoJSON LineString) et cadre la carte dessus ; `padding` réserve la place du panneau. */
 export function showRoute(geometry, padding) {
