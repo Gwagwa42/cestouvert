@@ -1,7 +1,7 @@
-# Publie le site sur GitHub Pages : met à jour l'extrait France de Geofabrik gardé dans le cache d'Actions, régénère les
-# tuiles, puis déploie la page, les modules, la police et tiles/. Geofabrik sert l'extrait entier (5,1 Go) à environ
-# 500 Ko/s aux runners : seul un run sans cache le télécharge (3 h), les autres n'appliquent que les différentiels du jour.
-# Lancé chaque jour, pour rafraîchir les horaires et parce que le cache évince une entrée inutilisée depuis 7 jours.
+# Publie le site sur GitHub Pages : télécharge l'extrait France, régénère les tuiles, puis déploie la page, les modules,
+# la police et tiles/. L'extrait vient du miroir d'OpenStreetMap France (24 Mo/s mesurés depuis un runner, 4 min pour
+# 5,5 Gio ; run complet en 7 min) : Geofabrik ne le sert aux runners qu'à 500 Ko/s par connexion, soit plus de 3 h.
+# Chaque lundi pour rafraîchir les horaires, à chaque push sur main, ou à la main (onglet Actions, « Run workflow »).
 name: Pages
 
 on:
@@ -9,7 +9,7 @@ on:
     branches: [main]
     paths-ignore: ["README.md", "docs/**"]
   schedule:
-    - cron: "17 3 * * *"
+    - cron: "17 3 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -22,32 +22,11 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - run: |
-          sudo apt-get update && sudo apt-get install -y osmium-tool
-          pipx install osmium
-      - id: pbf
-        uses: actions/cache/restore@v6
-        with:
-          path: cache/france-latest.osm.pbf
-          key: france-${{ github.run_id }}
-          restore-keys: france-
-      - if: steps.pbf.outputs.cache-matched-key == ''
-        run: curl -fL --retry 3 --create-dirs -o cache/france-latest.osm.pbf https://download.geofabrik.de/europe/france-latest.osm.pbf
-      # Code 1 : des différentiels restent à appliquer (plus de 1 Go d'un coup) ; au-delà de 1 : échec.
-      - run: |
-          status=1
-          while [ "$status" -eq 1 ]; do
-            status=0
-            pyosmium-up-to-date cache/france-latest.osm.pbf || status=$?
-          done
-          [ "$status" -eq 0 ]
-      - uses: actions/cache/save@v6
-        with:
-          path: cache/france-latest.osm.pbf
-          key: france-${{ github.run_id }}
+      - run: sudo apt-get update && sudo apt-get install -y osmium-tool
+      - run: curl -fL --retry 3 --create-dirs -o cache/france-latest.osm.pbf https://download.openstreetmap.fr/extracts/europe/france-latest.osm.pbf
       - run: python3 scripts/build-tiles.py cache/france-latest.osm.pbf tiles
       - run: |
           mkdir _site
