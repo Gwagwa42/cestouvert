@@ -1,0 +1,24 @@
+# Mesure temporaire : débit de téléchargement de l'extrait France depuis un runner, par source et par nombre de connexions.
+name: Mesure du débit
+
+on:
+  push:
+    branches: [chore/mesure-debit]
+
+permissions:
+  contents: read
+
+jobs:
+  mesure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y aria2
+      - run: |
+          for url in https://download.geofabrik.de/europe/france/france-latest.osm.pbf \
+                     https://download.openstreetmap.fr/extracts/europe/france-latest.osm.pbf; do
+            echo "$url, 1 connexion : $(curl -s -o /dev/null --max-time 60 -w '%{speed_download}' "$url" || true) octets/s"
+            rm -rf part && mkdir part
+            timeout 60 aria2c -q --file-allocation=none -x 8 -s 8 -d part -o f.pbf "$url" || true
+            echo "$url, 8 connexions : $(( $(du -sB1 part | cut -f1) / 60 )) octets/s"
+          done
