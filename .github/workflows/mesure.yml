@@ -1,5 +1,5 @@
-# Mesure temporaire : débit de téléchargement de l'extrait France depuis un runner, par source et par nombre de connexions.
-name: Mesure du débit
+# Essai temporaire : construction du site depuis le miroir d'OpenStreetMap France, sans déploiement.
+name: Essai de construction
 
 on:
   push:
@@ -9,16 +9,19 @@ permissions:
   contents: read
 
 jobs:
-  mesure:
+  essai:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
-      - run: sudo apt-get update && sudo apt-get install -y aria2
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y osmium-tool
+      - run: curl -fL --retry 3 --create-dirs -o cache/france-latest.osm.pbf https://download.openstreetmap.fr/extracts/europe/france-latest.osm.pbf
+      - run: python3 scripts/build-tiles.py cache/france-latest.osm.pbf tiles
       - run: |
-          for url in https://download.geofabrik.de/europe/france/france-latest.osm.pbf \
-                     https://download.openstreetmap.fr/extracts/europe/france-latest.osm.pbf; do
-            echo "$url, 1 connexion : $(curl -s -o /dev/null --max-time 60 -w '%{speed_download}' "$url" || true) octets/s"
-            rm -rf part && mkdir part
-            timeout 60 aria2c -q --file-allocation=none -x 8 -s 8 -d part -o f.pbf "$url" || true
-            echo "$url, 8 connexions : $(( $(du -sB1 part | cut -f1) / 60 )) octets/s"
-          done
+          mkdir _site
+          cp -r index.html fonts tiles _site/
+          git ls-files -z '*.js' ':!:*.test.js' | xargs -0 cp -t _site/
+          ls _site
+          find _site/tiles -type f | wc -l
+          du -sh _site
+          python3 -c "import json; print(json.load(open('_site/tiles/14/8426/5762.json'))[:2])"
