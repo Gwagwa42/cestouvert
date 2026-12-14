@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Qui est ouvert ?</title>
+  <link rel="preload" href="fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@6.22.0/dist/maplibre-gl.css">
+  <style>
+    @font-face { font-family: "Geist"; src: url("fonts/geist-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+    /* Les tokens restent en valeurs simples dans deux blocs : map.js les lit par getPropertyValue, qui rendrait un light-dark() tel quel. */
+    :root {
+      color-scheme: light dark;
+      /* Statuts : bleu Okabe-Ito pour ouvert, ambre et orange vif de la palette G42 pour « bientôt » et fermé. */
+      --open: #0072b2; --soon: #5c4f00; --closed: #ad3d00; --unknown: #555b66;
+      /* Fond de carte : teintes appliquées aux couches du style par map.js ; --pin est le fond des pastilles. */
+      --m-land: #eef1f4; --m-block: #e3e8ee; --m-road: #ffffff; --m-case: #d3dae3; --m-water: #c3d7ea; --m-park: #d8e8da; --pin: #ffffff;
+      /* Surfaces : --glass flotte sur la carte, --surface est opaque (panneau à pleine hauteur, recherche). */
+      --glass: rgb(255 255 255 / 80%); --surface: #ffffff; --tonal: rgb(20 24 32 / 6%); --sel: #ffffff; --line: rgb(20 24 32 / 10%);
+      --ink: #14161a; --muted: #555b66; --accent: #14161a; --on-accent: #ffffff;
+      --shadow: inset 0 1px 0 rgb(255 255 255 / 90%), 0 0 0 1px rgb(20 24 32 / 6%), 0 10px 36px rgb(20 24 32 / 16%);
+      --blur: blur(24px) saturate(1.6);
+      --r-panel: 28px; --r-in: 16px;
+      --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+      /* Ressort amorti : dépasse la cible de 2,5 % avant de s'y poser. */
+      --spring: linear(0, 0.19 5%, 0.58 15%, 0.82 23%, 0.95 31%, 1.012 40%, 1.025 48%, 1.018 58%, 1.004 72%, 1);
+      --font: "Geist", system-ui, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --open: #56b4e9; --soon: #f0e442; --closed: #ff8c1a; --unknown: #a4abb8;
+        --m-land: #14171c; --m-block: #1a1e25; --m-road: #2a2f38; --m-case: #1f232a; --m-water: #0f1f2e; --m-park: #16231c; --pin: #262b33;
+        --glass: rgb(30 33 39 / 80%); --surface: #1e2127; --tonal: rgb(255 255 255 / 8%); --sel: rgb(255 255 255 / 8%); --line: rgb(255 255 255 / 12%);
+        --ink: #f1f3f6; --muted: #a4abb8; --accent: #f1f3f6; --on-accent: #14161a;
+        --shadow: inset 0 1px 0 rgb(255 255 255 / 14%), 0 0 0 1px rgb(255 255 255 / 8%), 0 12px 40px rgb(0 0 0 / 55%);
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body { margin: 0; overflow: hidden; font: 400 1rem/1.45 var(--font); color: var(--ink); background: var(--m-land); -webkit-font-smoothing: antialiased; }
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+    svg { flex: none; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .float { background: var(--glass); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); box-shadow: var(--shadow); }
+    /* Couleur d'un état : --st pour le texte et la pastille, --seg pour les plages de la frise (grises hors ouverture). */
+    .open { --st: var(--open); --seg: var(--open); } .soon { --st: var(--soon); --seg: var(--soon); }
+    .closed { --st: var(--closed); } .unknown { --st: var(--unknown); }
+
+    /* Carte et contrôles */
+    #map { position: fixed; inset: 0; }
+    .maplibregl-map { font: inherit; }
+    .maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin: 0 16px 10px 0; }
+    .maplibregl-ctrl-group { border-radius: 22px; background: var(--glass); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); box-shadow: var(--shadow) !important; overflow: hidden; }
+    .maplibregl-ctrl-group button { width: 44px; height: 44px; }
+    .maplibregl-ctrl-group button + button { border-top-color: var(--line); }
+    .maplibregl-ctrl-attrib.maplibregl-compact { background: var(--surface); color: var(--muted); }
+    .maplibregl-ctrl-attrib a { color: inherit; }
+    @media (prefers-color-scheme: dark) { :is(.maplibregl-ctrl button .maplibregl-ctrl-icon, .maplibregl-ctrl-attrib-button) { filter: invert(1); } }
+    /* « Autour de moi » : rangé par map.js parmi les contrôles de la carte ; invisible tant qu'il n'y est pas. */
+    .fab { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; color: var(--ink); }
+    body > .fab { display: none; }
+    @media (max-width: 959px) {
+      /* Sur mobile : pas de boutons de zoom (pincement) ; les contrôles et l'attribution suivent le haut du panneau (posé
+         au-dessus de la zone sûre), et s'effacent avec la carte quand il la couvre : la liste porte alors le crédit,
+         la fiche son lien vers OpenStreetMap. */
+      .maplibregl-ctrl-group { display: none; }
+      .maplibregl-ctrl-bottom-right { bottom: calc(var(--h, 17.5rem) + max(8px, env(safe-area-inset-bottom))); transition: bottom 0.3s var(--ease); }
+      .maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin-right: 12px; }
+      .sheet-full .maplibregl-ctrl-bottom-right { display: none; }
+      .sheet-full .credit { display: block; }
+      .sheet-full :is(#list, #card) { padding-bottom: env(safe-area-inset-bottom); }
+    }
+    .me { width: 18px; height: 18px; border-radius: 50%; background: var(--ink); border: 3px solid var(--pin); box-shadow: 0 0 0 8px color-mix(in srgb, var(--ink) 18%, transparent), 0 1px 4px rgb(0 0 0 / 30%); }
+    /* Commerce choisi ou survolé : la pastille de la carte agrandie, son nom dessous. */
+    .pin { display: grid; justify-items: center; pointer-events: none; }
+    .pin svg { width: 38px; height: 38px; filter: drop-shadow(0 2px 4px rgb(0 0 0 / 25%)); animation: pop 0.45s var(--spring); }
+    .pin.sel { z-index: 1; }
+    .pin.sel svg { width: 46px; height: 46px; }
+    .pin span {
+      position: absolute; top: 100%; margin-top: 4px; padding: 2px 9px; border-radius: 99px; background: var(--pin); color: var(--ink);
+      box-shadow: 0 0 0 1px var(--line), 0 2px 6px rgb(0 0 0 / 16%); font-size: 0.8125rem; font-weight: 600; white-space: nowrap;
+    }
+    @keyframes pop { from { scale: 0.6; } }
+
+    /* Recherche et filtres */
+    #top { position: fixed; z-index: 3; top: max(12px, env(safe-area-inset-top)); left: 12px; right: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    /* La bande des filtres laisse passer les gestes vers la carte entre ses boutons. */
+    #top, .filters { pointer-events: none; }
+    .searchbar, .chip, #found { pointer-events: auto; }
+    .searchbar { display: flex; align-items: center; gap: 10px; min-height: 3.25rem; padding: 0 6px 0 16px; border-radius: 999px; color: var(--muted); }
+    .searchbar:focus-within { background: var(--surface); box-shadow: 0 0 0 2px var(--ink); }
+    /* Le focus de la saisie se lit sur le contour de la barre entière. */
+    #q { flex: 1; min-width: 0; height: 3.25rem; padding: 0; border: 0; outline: none; background: none; color: var(--ink); font-size: 1.0625rem; }
+    #q::placeholder { color: var(--muted); }
+    #q::-webkit-search-cancel-button { display: none; }
+    #q:placeholder-shown ~ #clear, #back { display: none; }
+    .iconbtn { flex: none; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; padding: 0; border: 0; border-radius: 50%; color: var(--ink); background: var(--tonal); }
+    .iconbtn.plain { background: none; }
+    .iconbtn[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
+    .iconbtn[aria-pressed=true] svg { fill: currentColor; }
+    .filters { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      display: inline-flex; align-items: center; gap: 4px; min-height: 2.375rem; padding: 0 12px; border: 0; border-radius: 999px;
+      color: var(--ink); font-size: 0.875rem; font-weight: 500; white-space: nowrap; transition: scale 0.25s var(--spring);
+    }
+    .chip:active { scale: 0.95; }
+    .chip svg { opacity: 0.7; }
+    .chip:is(.on, [aria-pressed=true]) { background: var(--accent); color: var(--on-accent); backdrop-filter: none; -webkit-backdrop-filter: none; }
+
+    /* Vue de recherche : plein écran sur mobile, à la place de la liste sur grand écran */
+    #found { display: none; }
+    .searching #found {
+      display: block; position: fixed; z-index: -1; inset: 0; overflow-y: auto; background: var(--surface);
+      padding: calc(max(12px, env(safe-area-inset-top)) + 3.25rem + 4px) 12px 24px;
+    }
+    .searching .searchbar { padding-left: 6px; }
+    .searching :is(.searchbar > svg, #favs) { display: none; }
+    .searching #back { display: grid; }
+    @media (max-width: 959px) { .searching .filters { display: none; } }
+    #found .sec { padding: 22px 8px 6px; }
+    .hit {
+      display: flex; align-items: center; gap: 12px; width: 100%; min-height: 3.5rem; padding: 4px 8px; border: 0; border-top: 1px solid var(--line);
+      background: none; font-size: 1.0625rem; font-weight: 500; text-align: left;
+    }
+    .sec + .hit { border-top: 0; }
+    .hit > span:last-child { margin-left: auto; font-size: 0.875rem; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .hit mark { background: none; color: inherit; font-weight: 700; }
+    .hit .big { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--tonal); color: var(--muted); }
+    .note { margin: 0; color: var(--muted); font-size: 0.9375rem; }
+    #found .note { padding: 22px 8px; }
+    #results > .note { padding: 12px 20px 0; }
+
+    /* Popovers Moment et Rayons, sous les filtres */
+    .pop {
+      position: fixed; inset: calc(var(--top, 7.5rem) + 8px) auto auto 12px; max-height: calc(100dvh - var(--top, 7.5rem) - 24px); margin: 0; padding: 8px;
+      overflow-y: auto; border: 0; border-radius: 24px; color: var(--ink);
+      transition: opacity 0.2s, translate 0.3s var(--spring), display 0.2s allow-discrete, overlay 0.2s allow-discrete;
+    }
+    .pop:not(:popover-open) { opacity: 0; translate: 0 -8px; }
+    @starting-style { .pop:popover-open { opacity: 0; translate: 0 -8px; } }
+    #moment { width: min(18.75rem, calc(100vw - 24px)); }
+    #groups { width: min(25rem, calc(100vw - 24px)); }
+    .opt {
+      display: flex; align-items: center; gap: 12px; width: 100%; min-height: 3rem; padding: 0 12px; border: 0; border-radius: var(--r-in);
+      background: none; font-size: 1rem; font-weight: 500; text-align: left;
+    }
+    .opt span { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+    .opt span svg { color: var(--ink); }
+    .opt[aria-pressed=true] { background: var(--tonal); font-weight: 600; }
+    .opt.all { justify-content: center; }
+    .pop hr { margin: 8px 12px; border: 0; border-top: 1px solid var(--line); }
+    .other { display: grid; gap: 10px; padding: 4px 12px 8px; font-size: 0.875rem; color: var(--muted); }
+    .other div { display: flex; gap: 8px; }
+    .field { flex: 1; min-width: 0; height: 2.75rem; padding: 0 12px; border: 0; border-radius: 12px; background: none; box-shadow: inset 0 0 0 1px var(--muted); color: var(--ink); font-size: 1rem; font-variant-numeric: tabular-nums; }
+    #at { flex: 0 0 6.5rem; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 2.75rem; padding: 0 18px; border: 0; border-radius: 999px;
+      background: var(--accent); color: var(--on-accent); font-size: 1rem; font-weight: 600;
+    }
+    .btn.quiet { background: var(--tonal); color: var(--ink); }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+    .cell { display: flex; align-items: center; gap: 10px; min-height: 3.25rem; padding: 0 12px; border: 0; border-radius: var(--r-in); background: none; font-size: 1rem; font-weight: 500; text-align: left; }
+    .cell[aria-pressed=true] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+
+    /* Panneau mobile : flottant au cran bas, opaque et collé aux bords au cran haut (hauteur --h posée par sheet.js) */
+    #sheet {
+      position: fixed; z-index: 2; left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); height: var(--h, 17.5rem);
+      display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-panel);
+      transition: height 0.5s var(--spring), inset 0.3s var(--ease), border-radius 0.3s var(--ease);
+    }
+    #sheet.dragging { transition: none; }
+    .sheet-full #sheet { left: 0; right: 0; bottom: 0; border-radius: var(--r-panel) var(--r-panel) 0 0; background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
+    .grip { flex: none; display: grid; place-items: center; width: 100%; height: 24px; padding: 0; border: 0; background: none; touch-action: none; }
+    .grip::before { content: ""; width: 36px; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--muted) 75%, transparent); }
+    #list, #card { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+    /* La fiche remplace la liste, sauf sur très grand écran où elles se côtoient. */
+    #sheet:has(#card:not([hidden])) #list { display: none; }
+    #card:not([hidden]) { animation: rise 0.4s var(--spring); }
+    @keyframes rise { from { opacity: 0; translate: 0 12px; } }
+    .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 20px 6px; touch-action: none; }
+    .head h1 { margin: 0; font-size: 1.5rem; font-weight: 600; line-height: 1.15; letter-spacing: -0.02em; }
+    .head p { margin: 2px 0 0; font-size: 0.9375rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .head p b { color: var(--ink); font-weight: 600; }
+    #collapse, .blank .head, .credit { display: none; }
+    .credit { margin: 16px 20px; font-size: 0.8125rem; color: var(--muted); }
+    .credit a { color: inherit; text-underline-offset: 3px; }
+    .sheet-full #collapse { display: grid; }
+
+    /* Liste */
+    .sec { display: flex; justify-content: space-between; margin: 0; padding: 18px 20px 2px; font-size: 0.875rem; font-weight: 600; color: var(--muted); }
+    .sec span { font-weight: 500; font-variant-numeric: tabular-nums; }
+    .rows { list-style: none; margin: 0; padding: 0 20px; }
+    .rows li + li { border-top: 1px solid var(--line); }
+    /* La ligne déborde de 12 px de chaque côté pour que son fond (survol, focus, choisie) entoure le texte. */
+    .row { display: grid; gap: 7px; width: calc(100% + 24px); margin: 0 -12px; padding: 14px 12px; border: 0; border-radius: var(--r-in); background: none; text-align: left; }
+    .row:is(:hover, :focus-visible) { background: var(--sel); }
+    .row:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+    .row[aria-current] { background: var(--sel); box-shadow: 0 0 0 1px var(--muted); }
+    .l { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 12px; }
+    /* Un nom long passe à la ligne dans sa colonne ; la précision de droite ne descend que si elle dépasse 40 % (texte agrandi). */
+    .l > :first-child { flex: 1 1 60%; min-width: 0; }
+    .name { font-size: 1.0625rem; font-weight: 600; line-height: 1.3; }
+    .name svg { margin-left: 6px; vertical-align: -1px; }
+    .side { font-size: 0.875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .state { display: flex; align-items: center; gap: 8px; font-size: 0.9375rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .state b { font-weight: 600; color: var(--st); }
+    .dot { flex: none; width: 0.625rem; height: 0.625rem; border-radius: 50%; border: 2px solid var(--st); }
+    .open .dot { background: var(--st); }
+    .soon .dot { background: linear-gradient(90deg, var(--st) 50%, transparent 50%); }
+    .unknown .dot { border-radius: 2px; rotate: 45deg; scale: 0.85; }
+
+    /* Frise du jour : 0 à 24 h, repères à 6, 12 et 18 h, trait de l'heure de référence (--now, fraction du jour) */
+    .frise {
+      position: relative; display: block; height: 6px; border-radius: 99px; background: var(--tonal);
+      background-image: linear-gradient(90deg, transparent calc(100% - 1px), var(--line) 0); background-size: 25% 100%;
+    }
+    .frise i { position: absolute; top: 0; bottom: 0; border-radius: 99px; background: var(--seg, color-mix(in srgb, var(--muted) 80%, transparent)); }
+    .frise u { position: absolute; top: -4px; bottom: -4px; left: calc(var(--now, 0) * 100%); width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); box-shadow: 0 0 0 2px var(--surface); }
+    .ticks { position: relative; display: block; height: 1rem; margin-top: 4px; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .ticks span { position: absolute; translate: -50% 0; }
+
+    /* Fiche */
+    .fiche { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 0 20px 24px; }
+    .f-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; touch-action: none; }
+    .f-top > div { min-width: 0; }
+    .f-top h2 { overflow-wrap: anywhere; margin: 0; font-size: 1.625rem; font-weight: 600; line-height: 1.15; letter-spacing: -0.02em; }
+    .f-top h2:focus { outline: none; }
+    .f-top p { margin: 4px 0 0; color: var(--muted); font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
+    .now { display: grid; gap: 12px; }
+    .now .state { font-size: 1.0625rem; }
+    .now .frise { height: 10px; }
+    /* Itinéraire sur toute la largeur, puis les actions secondaires ; avec un texte agrandi, elles passent à la ligne. */
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .cta {
+      flex: 1 0 100%; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 3.25rem; padding: 0 18px; border: 0;
+      border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 1.0625rem; font-weight: 600;
+    }
+    .act { flex: 1 1 4rem; display: grid; justify-items: center; gap: 4px; padding: 10px 0; border: 0; border-radius: 20px; background: var(--tonal); color: var(--ink); font-size: 0.8125rem; font-weight: 600; text-decoration: none; }
+    .act[aria-pressed=true] svg { fill: currentColor; }
+    .trip { display: grid; gap: 12px; }
+    .seg { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 999px; background: var(--tonal); }
+    .seg button { min-height: 2.375rem; border: 0; border-radius: 999px; background: none; font-size: 0.9375rem; font-weight: 500; }
+    .seg [aria-pressed=true] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+    .trip-sum { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 1.0625rem; font-variant-numeric: tabular-nums; }
+    .trip-sum p { margin: 0; }
+    .trip-sum b { font-size: 1.375rem; font-weight: 600; }
+    .rest { display: grid; gap: 20px; }
+    .week h3 { margin: 0 0 12px; font-size: 0.9375rem; font-weight: 600; }
+    .days { display: grid; grid-template-columns: auto 1fr auto; gap: 11px 12px; align-items: center; margin: 0; padding: 0; list-style: none; font-size: 0.875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .day { display: contents; }
+    /* Hors du jour de référence, les plages restent grises : la couleur d'état ne vaut que pour lui. */
+    .day:not(.today) { --seg: initial; }
+    .day span:first-child { text-transform: capitalize; }
+    .day span:last-child { text-align: right; }
+    .day.today > span:not(.frise) { color: var(--ink); font-weight: 600; }
+    .foot { display: grid; gap: 6px; font-size: 0.9375rem; color: var(--muted); }
+    .foot a { color: inherit; font-size: 0.875rem; text-underline-offset: 3px; }
+    @media (max-width: 959px) {
+      /* Cran bas : l'aperçu. Itinéraire, Appeler et Favori sur une ligne, le reste de la fiche au cran haut. */
+      html:not(.sheet-full) {
+        #card { overflow: hidden; touch-action: none; }
+        .fiche { padding-bottom: 16px; }
+        .rest, .act.more, .has-trip :is(.now > div, .actions) { display: none; }
+        .actions { flex-wrap: nowrap; }
+        .cta { flex: 1; }
+        .act { flex: none; place-items: center; width: 3.25rem; height: 3.25rem; padding: 0; border-radius: 50%; }
+        .act span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      }
+    }
+
+    /* États : vide, erreur, chargement */
+    .empty { display: grid; justify-items: center; gap: 12px; padding: 16px 28px 28px; text-align: center; }
+    .empty .big { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--tonal); color: var(--muted); }
+    .empty p { margin: 0; color: var(--muted); max-width: 30ch; }
+    .empty p b { display: block; margin-bottom: 2px; color: var(--ink); font-size: 1.0625rem; font-weight: 600; }
+    .sk { display: block; width: 9.5rem; max-width: 100%; height: 14px; border-radius: 7px; background: var(--tonal); }
+    #toast {
+      position: fixed; z-index: 5; left: 50%; translate: -50% 0; bottom: calc(var(--h, 17.5rem) + 24px); padding: 10px 16px; border-radius: 999px;
+      background: var(--ink); color: var(--on-accent); font-size: 0.9375rem; font-weight: 500; box-shadow: var(--shadow); white-space: nowrap;
+    }
+    #toast:empty { opacity: 0; pointer-events: none; }
+
+    /* Grand écran : recherche, filtres et liste en colonne flottante à gauche ; la fiche à leur place, ou à côté dès 1280 px */
+    @media (min-width: 960px) {
+      #top { top: 16px; left: 16px; right: auto; width: 400px; }
+      .pop { left: 16px; }
+      .searching #found { z-index: 0; inset: calc(var(--top) + 16px) auto 16px 16px; width: 400px; padding: 4px 12px 16px; border-radius: var(--r-panel); box-shadow: var(--shadow); }
+      #sheet { display: contents; }
+      .grip, .sheet-full #collapse { display: none; }
+      #list, #card {
+        position: fixed; z-index: 2; left: 16px; top: calc(var(--top, 7.5rem) + 16px); bottom: 16px; width: 400px; border-radius: var(--r-panel);
+        background: var(--glass); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); box-shadow: var(--shadow);
+      }
+      .head, .fiche { padding-top: 20px; }
+      .head, .f-top { touch-action: auto; }
+      #toast { bottom: 24px; }
+    }
+    @media (min-width: 1280px) {
+      #sheet:has(#card:not([hidden])) #list { display: block; }
+      #card { left: 432px; top: 16px; bottom: auto; max-height: calc(100dvh - 32px); }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::after { transition: none !important; animation: none !important; } }
+  </style>
+</head>
+<body>
+  <div id="map" role="region" aria-label="Carte des commerces"></div>
+  <button id="locate" type="button" class="maplibregl-ctrl fab float" aria-label="Autour de moi" title="Autour de moi">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 22 2l-9 19-2-8z"/></svg>
+  </button>
+
+  <div id="top">
+    <form id="searchForm" class="searchbar float" role="search">
+      <button id="back" type="button" class="iconbtn plain" aria-label="Fermer la recherche"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+      <input id="q" type="search" placeholder="Commerce, rue ou ville" aria-label="Rechercher un commerce, une rue ou une ville" autocomplete="off" enterkeyhint="search">
+      <button id="clear" type="button" class="iconbtn plain" aria-label="Effacer la recherche"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      <button id="favs" type="button" class="iconbtn" aria-pressed="false" aria-label="Favoris seulement" title="Favoris seulement"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/></svg></button>
+    </form>
+    <div id="found" role="region" aria-label="Résultats de la recherche"></div>
+    <div class="filters" role="group" aria-label="Filtres">
+      <button id="momentBtn" type="button" class="chip float" popovertarget="moment"><span id="momentLabel">Maintenant</span><span class="sr-only">, changer le moment</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      <button id="openBtn" type="button" class="chip float" aria-pressed="false">Ouverts</button>
+      <button id="groupBtn" type="button" class="chip float" popovertarget="groups"><span id="groupLabel">Rayons</span><span class="sr-only">, choisir un rayon</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+    </div>
+  </div>
+
+  <!-- Hors de la liste, inerte pendant la recherche : le nombre de résultats reste annoncé pendant la saisie. -->
+  <p id="msg" class="sr-only" role="status"></p>
+  <aside id="sheet" class="float" aria-label="Commerces">
+    <button id="grip" class="grip" type="button" aria-label="Agrandir le panneau"></button>
+    <div id="list">
+      <div class="head">
+        <div><h1 id="place">Autour de vous</h1><p id="summary"><i class="sk"></i></p></div>
+        <button id="collapse" type="button" class="iconbtn" aria-label="Réduire le panneau"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      </div>
+      <div id="results" aria-busy="true"></div>
+      <p class="credit">Données © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">les contributeurs d'OpenStreetMap</a></p>
+    </div>
+    <div id="card" hidden></div>
+  </aside>
+
+  <div id="moment" popover class="pop float">
+    <div id="moments"></div>
+    <hr>
+    <form class="other" aria-labelledby="otherTitle">
+      <span id="otherTitle">Autre moment</span>
+      <div>
+        <select id="day" class="field" aria-label="Jour">
+          <option value="1">Lundi</option><option value="2">Mardi</option><option value="3">Mercredi</option><option value="4">Jeudi</option>
+          <option value="5">Vendredi</option><option value="6">Samedi</option><option value="0">Dimanche</option>
+        </select>
+        <input id="at" class="field" type="time" aria-label="Heure" value="10:00" required>
+      </div>
+      <button type="submit" class="btn">Voir ce moment</button>
+    </form>
+  </div>
+  <div id="groups" popover class="pop float">
+    <div id="cells" class="grid2"></div>
+    <hr>
+    <button type="button" class="opt all" data-group="">Tous les rayons</button>
+  </div>
+  <p id="toast" role="status"></p>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
