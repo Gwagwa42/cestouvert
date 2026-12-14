@@ -1,11 +1,13 @@
 # Publie le site sur GitHub Pages : régénère les tuiles depuis l'extrait France de Geofabrik (5,1 Go, téléchargé à chaque
-# fois : le cache d'Actions plafonne à 10 Go par dépôt), puis déploie la page, les modules, la police et tiles/.
+# fois : il change chaque jour, et le cache d'Actions évince une entrée inutilisée depuis 7 jours), puis déploie la page,
+# les modules, la police et tiles/.
 # Chaque lundi pour rafraîchir les horaires, à chaque push sur main, ou à la main (onglet Actions, « Run workflow »).
 name: Pages
 
 on:
   push:
-    branches: [main]
+    branches: [main, chore/github-pages]
+    paths-ignore: ["README.md", "docs/**"]
   schedule:
     - cron: "17 3 * * 1"
   workflow_dispatch:

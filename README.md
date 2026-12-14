@@ -32,6 +32,7 @@ python3 scripts/build-tiles.py cache/france-latest.osm.pbf tiles                
 Le workflow `.github/workflows/pages.yml` régénère les tuiles et publie le site sur GitHub Pages à chaque push sur `main`,
 chaque lundi, ou depuis l'onglet Actions (« Run workflow »). Les tuiles ne sont jamais committées.
 Réglage à faire une fois : Settings > Pages > Source « GitHub Actions ».
+GitHub suspend le lancement du lundi après 60 jours sans commit : le réactiver depuis l'onglet Actions.
 
 ## Services tiers
 
