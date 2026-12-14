@@ -1,0 +1,48 @@
+# Publie le site sur GitHub Pages : régénère les tuiles depuis l'extrait France de Geofabrik (5,1 Go, téléchargé à chaque
+# fois : le cache d'Actions plafonne à 10 Go par dépôt), puis déploie la page, les modules, la police et tiles/.
+# Chaque lundi pour rafraîchir les horaires, à chaque push sur main, ou à la main (onglet Actions, « Run workflow »).
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y osmium-tool
+      - run: curl -fL --retry 3 --create-dirs -o cache/france-latest.osm.pbf https://download.geofabrik.de/europe/france-latest.osm.pbf
+      - run: python3 scripts/build-tiles.py cache/france-latest.osm.pbf tiles
+      - run: |
+          mkdir _site
+          cp -r index.html fonts tiles _site/
+          git ls-files -z '*.js' ':!:*.test.js' | xargs -0 cp -t _site/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

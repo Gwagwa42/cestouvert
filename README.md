@@ -27,6 +27,12 @@ cache/venv/bin/pyosmium-up-to-date cache/france-latest.osm.pbf                  
 python3 scripts/build-tiles.py cache/france-latest.osm.pbf tiles                                       # 45 s
 ```
 
+## Mise en ligne
+
+Le workflow `.github/workflows/pages.yml` régénère les tuiles et publie le site sur GitHub Pages à chaque push sur `main`,
+chaque lundi, ou depuis l'onglet Actions (« Run workflow »). Les tuiles ne sont jamais committées.
+Réglage à faire une fois : Settings > Pages > Source « GitHub Actions ».
+
 ## Services tiers
 
 - Carte : [MapLibre GL JS](https://maplibre.org/) 6.22.0 (jsDelivr) et fond [OpenFreeMap](https://openfreemap.org/)
