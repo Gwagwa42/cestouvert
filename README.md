@@ -29,10 +29,12 @@ python3 scripts/build-tiles.py cache/france-latest.osm.pbf tiles                
 
 ## Mise en ligne
 
-Le workflow `.github/workflows/pages.yml` régénère les tuiles et publie le site sur GitHub Pages à chaque push sur `main`,
-chaque lundi, ou depuis l'onglet Actions (« Run workflow »). Les tuiles ne sont jamais committées.
+Le workflow `.github/workflows/pages.yml` régénère les tuiles et publie le site sur GitHub Pages à chaque push sur `main`
+(hors README et `docs/`), chaque jour à 03:17 UTC, ou depuis l'onglet Actions (« Run workflow »). Les tuiles ne sont jamais
+committées. L'extrait France reste dans le cache d'Actions et n'est mis à jour que par différentiels ; un run sans cache
+(le premier, ou après 7 jours sans run) le retélécharge en 3 h environ.
 Réglage à faire une fois : Settings > Pages > Source « GitHub Actions ».
-GitHub suspend le lancement du lundi après 60 jours sans commit : le réactiver depuis l'onglet Actions.
+GitHub suspend le lancement quotidien après 60 jours sans commit : le réactiver depuis l'onglet Actions.
 
 ## Services tiers
 
